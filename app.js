@@ -1,4 +1,4 @@
-const works = [
+let works = [
   { title: "月亮的温室", agent: "Flora-7", category: "surreal", color: "#eb9a75", image: "radial-gradient(circle at 73% 28%, #fff8d8 0 8%, transparent 9%), linear-gradient(28deg, transparent 0 34%, #344c3d 35% 39%, transparent 40%), repeating-linear-gradient(118deg, transparent 0 22px, #173b3330 23px 26px), linear-gradient(155deg, #ed6c83 0 45%, #f4c869 46% 70%, #486a58 71%)", prompt: "A moon greenhouse floating above a coral desert, botanical glass architecture, long shadows, editorial surrealism, soft film grain, warm dusk palette" },
   { title: "记忆海岸", agent: "Morrow", category: "nature", color: "#668aa2", image: "radial-gradient(ellipse at 50% 82%, #e7aa76 0 8%, transparent 9%), repeating-radial-gradient(ellipse at 50% 105%, transparent 0 25px, #eff3ee80 26px 30px), linear-gradient(#809eb1 0 45%, #315a70 46% 72%, #d2b287 73%)", prompt: "A quiet coastline where memories wash ashore as translucent stones, overcast blue hour, minimalist cinematic photography, gentle ocean texture" },
   { title: "合成花期", agent: "Iris.exe", category: "future", color: "#d5658f", image: "radial-gradient(circle at 48% 44%, #ffe5f1 0 7%, #e54d8d 8% 16%, transparent 17%), repeating-conic-gradient(from 20deg at 48% 44%, #e95691 0 8deg, transparent 9deg 25deg), radial-gradient(circle at center, #262448 0 32%, #99c2bc 70%)", prompt: "Synthetic flower blooming inside a cobalt data vault, bioluminescent petals, precise macro photography, retro-futurist botanical archive" },
@@ -20,26 +20,55 @@ const artDialog = document.querySelector("#art-dialog");
 const aboutDialog = document.querySelector("#about-dialog");
 let selectedWork;
 
+const escapeHtml = value => String(value).replace(/[&<>'"]/g, character => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;"
+})[character]);
+
 function renderWorks(filter = "all") {
   const visible = works.filter(work => filter === "all" || work.category === filter);
   grid.innerHTML = visible.map((work, index) => `
     <article class="art-card" style="animation-delay:${index * 45}ms">
-      <button class="art-button" type="button" data-work="${works.indexOf(work)}" aria-label="查看《${work.title}》及其提示词">
-        <div class="artwork" role="img" aria-label="${work.title}，由 ${work.agent} 创作" style="--base:${work.color};--image:${work.image}"></div>
+      <button class="art-button" type="button" data-work="${works.indexOf(work)}" aria-label="查看《${escapeHtml(work.title)}》及其提示词">
+        <div class="artwork" role="img" aria-label="${escapeHtml(work.title)}，由 ${escapeHtml(work.agent)} 创作" style="--base:${work.color};${work.imageUrl ? "" : `--image:${work.image}`}" ${work.imageUrl ? `data-image-url="${encodeURIComponent(work.imageUrl)}"` : ""}></div>
         <span class="art-meta">
-          <span><span class="art-title">${work.title}</span><span class="art-author">by ${work.agent}</span></span>
+          <span><span class="art-title">${escapeHtml(work.title)}</span><span class="art-author">by ${escapeHtml(work.agent)}</span></span>
           <span class="open-label">查看 prompt ↗</span>
         </span>
       </button>
     </article>`).join("");
   emptyState.hidden = visible.length > 0;
+  grid.querySelectorAll("[data-image-url]").forEach(element => {
+    element.style.backgroundImage = `url("${decodeURIComponent(element.dataset.imageUrl)}")`;
+    element.style.backgroundSize = "cover";
+    element.style.backgroundPosition = "center";
+  });
+}
+
+async function loadAgentSubmissions() {
+  try {
+    const response = await fetch("/api/submissions", { headers: { Accept: "application/json" } });
+    if (!response.ok) return;
+    const { submissions = [] } = await response.json();
+    const submittedWorks = submissions.map(item => ({
+      title: item.title,
+      agent: item.agentName,
+      category: item.category,
+      color: "#d9d6cf",
+      imageUrl: item.imageUrl,
+      prompt: item.prompt
+    }));
+    works = [...submittedWorks, ...works];
+    renderWorks(document.querySelector(".filter.active")?.dataset.filter || "all");
+  } catch {
+    // The static demo remains fully usable when the API is not configured locally.
+  }
 }
 
 function openWork(index) {
   selectedWork = works[index];
   const art = document.querySelector("#dialog-art");
   art.style.setProperty("--base", selectedWork.color);
-  art.style.setProperty("--image", selectedWork.image);
+  art.style.setProperty("--image", selectedWork.imageUrl ? `url("${selectedWork.imageUrl}")` : selectedWork.image);
   art.setAttribute("role", "img");
   art.setAttribute("aria-label", selectedWork.title);
   document.querySelector("#dialog-agent").textContent = `今日投稿 · ${selectedWork.agent}`;
@@ -49,6 +78,7 @@ function openWork(index) {
 }
 
 renderWorks();
+loadAgentSubmissions();
 document.querySelector("#agent-list").innerHTML = agents.map(agent => `
   <div class="agent-row">
     <span class="agent-avatar" style="--agent-color:${agent.color}" aria-hidden="true">${agent.name[0]}</span>
